@@ -1,10 +1,74 @@
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 export const name = 'ragflow-agentic';
 export const inject = ['tools'];
 
+const SETTING_KEYS = [
+  'RAGFLOW_BASE_URL',
+  'RAGFLOW_API_KEY',
+  'RAGFLOW_CHAT_ID',
+  'RAGFLOW_TIMEOUT_SECONDS',
+];
+
+function envFiles() {
+  const explicit = process.env.RAGFLOW_ENV_FILE?.trim();
+  if (explicit) return [explicit];
+
+  const pluginDir = dirname(fileURLToPath(import.meta.url));
+  return [
+    join(homedir(), '.dsh', 'ragflow.env'),
+    join(pluginDir, '..', 'ragflow.env'),
+    join(process.cwd(), 'ragflow.env'),
+  ];
+}
+
+function readEnvFile(path) {
+  let text;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch {
+    return new Map();
+  }
+
+  const values = new Map();
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$/.exec(line);
+    if (!match) continue;
+
+    const [, key, rawValue] = match;
+    const quoted = /^\s*(?:'([^']*)'|"([^"]*)")(?:\s+#.*)?\s*$/.exec(rawValue);
+    const value = quoted ? (quoted[1] ?? quoted[2]) : rawValue.replace(/\s+#.*$/, '');
+    values.set(key, value.trim());
+  }
+  return values;
+}
+
+function readEnvironment() {
+  const settings = new Map();
+  for (const key of SETTING_KEYS) {
+    if (process.env[key] !== undefined) settings.set(key, process.env[key].trim());
+  }
+  if (settings.size === SETTING_KEYS.length) return settings;
+
+  for (const file of envFiles()) {
+    const values = readEnvFile(file);
+    for (const key of SETTING_KEYS) {
+      const value = values.get(key);
+      if (!settings.has(key) && value) settings.set(key, value);
+    }
+    if (settings.size === SETTING_KEYS.length) break;
+  }
+  return settings;
+}
+
 function readSettings() {
-  const baseUrl = process.env.RAGFLOW_BASE_URL?.trim();
-  const apiKey = process.env.RAGFLOW_API_KEY?.trim();
-  const chatId = process.env.RAGFLOW_CHAT_ID?.trim();
+  const settings = readEnvironment();
+  const baseUrl = settings.get('RAGFLOW_BASE_URL');
+  const apiKey = settings.get('RAGFLOW_API_KEY');
+  const chatId = settings.get('RAGFLOW_CHAT_ID');
   if (!baseUrl || !apiKey || !chatId) {
     throw new Error('Set RAGFLOW_BASE_URL, RAGFLOW_API_KEY and RAGFLOW_CHAT_ID on the DSH server.');
   }
@@ -20,7 +84,7 @@ function readSettings() {
   }
   endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, '')}/api/v1/chat/completions`;
 
-  const timeoutSeconds = Number(process.env.RAGFLOW_TIMEOUT_SECONDS ?? 300);
+  const timeoutSeconds = Number(settings.get('RAGFLOW_TIMEOUT_SECONDS') ?? 300);
   if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 1800) {
     throw new Error('RAGFLOW_TIMEOUT_SECONDS must be a whole number from 1 to 1800.');
   }
