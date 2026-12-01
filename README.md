@@ -11,12 +11,14 @@
 
 ## 安装到 DSH
 
-插件使用 DSH 的 Cordis bundle 格式，以 DSH `0.2.2-rc.5` 和 Node.js `24.9+` 为基线。已有 DSH profile 时，将命令里的 `ragflow` 换成你的 profile 名并跳过初始化；`--from-default-profile` 会重建同名 profile。下面的命令从源码目录生成安装包，已有 `.tgz` 时可直接安装。
+插件 `0.1.1` 需要 Node.js `24.9+`。同一个安装包可用于 DSH `0.2.2-rc.3`、`0.2.2-rc.4`、`0.2.2-rc.5` 和 `0.2.3-alpha.3`。若 `0.1.0` 已出现在 DSH 的已安装列表中，先卸载该版本，再安装 `0.1.1`。[安装包 dsh-ragflow-agentic-0.1.1.tgz](releases/dsh-ragflow-agentic-0.1.1.tgz)
+
+已有 DSH profile 时，将命令里的 `ragflow` 换成你的 profile 名并跳过初始化。`--from-default-profile` 会重建同名 profile。下面的命令从源码目录生成安装包，已有 `.tgz` 时可直接安装。
 
 ```sh
 npm pack
 dsh --profile ragflow --from-default-profile web --dump-config > /dev/null
-dsh plugin --profile ragflow add "$PWD/dsh-ragflow-agentic-0.1.0.tgz"
+dsh plugin --profile ragflow add "$PWD/dsh-ragflow-agentic-0.1.1.tgz"
 ```
 
 也可在已有 DSH Web 实例的 **插件 → 添加插件** 中输入 `.tgz` 文件在 DSH 主机上的绝对路径，安装后启用。
