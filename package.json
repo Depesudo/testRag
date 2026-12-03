@@ -1,18 +1,42 @@
 {
   "name": "dsh-ragflow-agentic",
-  "version": "0.1.2",
-  "description": "Query a RAGFlow Chat in Agentic mode from DeepSeek Harness.",
+  "version": "0.2.0",
+  "description": "RAGFlow Agentic RAG with configurable knowledge-base allowlist and API key.",
   "type": "module",
   "main": "./index.js",
-  "files": ["index.js", "cordis.patch.yml"],
+  "files": [
+    "index.js",
+    "core.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.3 <0.3.0 || 0.2.3-alpha.3"
+    "dsh": "0.2.3-alpha.3"
   },
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
   },
   "scripts": {
     "test": "node --test"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2"
   }
 }
