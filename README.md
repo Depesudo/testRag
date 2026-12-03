@@ -63,7 +63,7 @@ agenticModelId 可选，对应 RAGFlow completion 的 llm_id 生成模型覆盖�
 | ragflow_wiki_search | 根据 1–3 个短关键词、可选 topic 检索 Wiki 页面摘要 |
 | ragflow_wiki_read | 读取 page_type/slug 的 Markdown、关联链接、来源文档和 chunk ID |
 | ragflow_graph_explore | 局部编译图谱或 Wiki graph，auto 自动尝试 |
-| ragflow_navigate | tree/page_index/timeline/mindmap/navigation，支持导航子节点 |
+| ragflow_navigate | tree/page_index/timeline/mindmap/navigation，支持导航子节点；Tree/PageIndex 先定位文档或提供 document_id，再查文档级结构 |
 | ragflow_read_source | 在指定白名单 dataset 中读取原始 document_id/chunk_id |
 | ragflow_agentic_chat | 独立原生 Agentic，配置关闭时拒绝 |
 | ragflow_research | 自适应编排，支持 intent/strategy/agentic/keywords/structure_kind，可选 dataset |
@@ -76,7 +76,7 @@ agenticModelId 可选，对应 RAGFlow completion 的 llm_id 生成模型覆盖�
 
 `ragflow_research` 返回策略、证据、图谱/导航、Agentic 答案和引用（若执行成功）、警告和请求计数/总耗时。Wiki 优先：页面摘要→最多三页全文→最多一条同库关联页面→原文检索（优先来源文档）；Wiki 未命中时允许编译混合检索补充。Graph/导航后补充原文。简单精确问题走原文混合检索；复杂问题按策略升级。默认 Auto 为 DSH 显式 intent/短关键词优先、轻量关键词规则兜底，不在插件内部新增 LLM。检索命中不等于事实已验证，最终答案由 DSH 依据原文进行核验。组合模式不自动将 Wiki/Graph 内容注入 Agentic prompt：两路在同一工具结果中融合，以避免不可信内容成为指令。
 
-能力状态 available/unavailable/unknown：只根据成功响应的总量或命中标记；失败为 unknown，关键词空结果不视为全库没有能力。缓存按服务/密钥摘要/Dataset 隔离，默认 300 秒、最多 512 项。首次列表不进行网络探测，需 inspect 或实际使用。请求预算和并发限制为单次工具执行，不是整个 DSH 会话预算；多个数据集较多时可能需要分批探测。原生 Agentic 的服务端内部调用次数由 RAGFlow 配置决定。所有读取只使用白名单，拒绝 URL/任意 Dataset ID/Chat ID，路径分段验证，禁止重定向，限制返回证据大小；不记录真实密钥或原始请求正文。Graph 及编译接口在 1.0.0 源码存在，但可能因部署版本、引擎和权限不支持。API Key 需有对应读取权限。失败时返回警告或错误，不静默假装有能力。
+能力状态 available/unavailable/unknown：只根据成功响应的总量或命中标记；失败为 unknown，关键词空结果不视为全库没有能力。Tree/PageIndex 不使用不支持的 dataset 级 structure kind；通过导航样本文档或实际文档结构检测，仅样本命中才标记可用，未命中为 unknown。缓存按服务/密钥摘要/Dataset 隔离，默认 300 秒、最多 512 项。首次列表不进行网络探测，需 inspect 或实际使用。请求预算和并发限制为单次工具执行，不是整个 DSH 会话预算；多个数据集较多时可能需要分批探测。原生 Agentic 的服务端内部调用次数由 RAGFlow 配置决定。所有读取只使用白名单，拒绝 URL/任意 Dataset ID/Chat ID，路径分段验证，禁止重定向，限制返回证据大小；不记录真实密钥或原始请求正文。Graph 及编译接口在 1.0.0 源码存在，但可能因部署版本、引擎和权限不支持。API Key 需有对应读取权限。失败时返回警告或错误，不静默假装有能力。
 
 ## 验证和限制
 

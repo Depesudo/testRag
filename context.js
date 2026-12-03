@@ -74,7 +74,7 @@ function reportState(data, kind) {
     if (!Array.isArray(data?.items) || !Number.isFinite(data.total)) return 'unknown';
     return data.total > 0 || data.items.length ? 'available' : 'unavailable';
   }
-  if (kind === 'wiki_graph' || kind === 'graph' || STRUCTURES.includes(kind)) {
+  if (kind === 'wiki_graph' || kind === 'graph' || kind === 'timeline' || kind === 'mindmap') {
     if (!Number.isFinite(data?.total_entities) || !Number.isFinite(data?.total_relations)) return 'unknown';
     return data.total_entities > 0 || data.total_relations > 0 ? 'available' : 'unavailable';
   }
@@ -166,6 +166,14 @@ class Session {
   }
   result(data) {
     this.check();
+    // Per-call output cap, preserve complete evidence objects. Drop trailing
+    // graph/navigation groups first; explicitly signal partial evidence.
+    const size = () => JSON.stringify(data).length;
+    for (const key of ['graph','graphs','navigation','pages','evidence']) {
+      while (size() > 90000 && Array.isArray(data[key]) && data[key].length > 1) {
+        data[key].pop(); this.warn('Output truncated to context budget; narrow the query or dataset.');
+      }
+    }
     return { knowledge_base: this.s.selected.alias, result: data, warnings: this.warnings,
       metrics: { requests: this.requests, failed_requests: this.failed, elapsed_ms: Date.now() - this.started, routes: unique(this.routes) } };
   }
@@ -179,6 +187,22 @@ async function probe(session, d, kind, refresh) {
   else if (kind === 'wiki_graph') data = await session.safe(d.ref + ' wiki graph capability', () => session.request(datasetPath(d, '/artifacts/graph'), { params: { top_n: 1, keywords: '__dsh_capability_probe__' } }));
   else if (kind === 'navigation') data = await session.safe(d.ref + ' navigation capability', () => session.request(datasetPath(d, '/navigation')));
   else if (kind === 'hybrid') return session.cached(d, kind); // no arbitrary query just to detect it
+  else if (kind === 'tree' || kind === 'page_index') {
+    // Dataset structure endpoint rejects Tree/PageIndex in RAGFlow 1.0.
+    // The navigation index mixes their document summaries. Sample at most two
+    // known docs; a negative sample cannot prove the entire corpus lacks a kind.
+    const nav = await session.safe(d.ref + ' navigation capability', () => session.request(datasetPath(d, '/navigation')));
+    const ns = reportState(nav, 'navigation');
+    session.remember(d, 'navigation', ns);
+    const docs = ids(arr(nav?.items).map(x => x.doc_id ?? x.document_id)).slice(0, 2);
+    let state = 'unknown';
+    for (const doc of docs) {
+      const graph = await session.safe(d.ref + ' document capability', () => session.request(datasetPath(d, '/documents/' + segment(doc) + '/structure/graph')));
+      if (arr(graph?.templates).some(t => templateKind(t.kind) === kind && arr(t.entities).length)) { state = 'available'; break; }
+    }
+    session.remember(d, kind, state);
+    return state;
+  }
   else data = await session.safe(d.ref + ' ' + kind + ' capability', () => session.request(datasetPath(d, '/artifacts/structure'), { params: { kind, keywords: '__dsh_capability_probe__' } }));
   const state = reportState(data, kind);
   session.remember(d, kind, state);
@@ -188,8 +212,9 @@ function normalizeChunk(chunk, d, scope) {
   if (!chunk || typeof chunk !== 'object') return null;
   if ((chunk.dataset_id && chunk.dataset_id !== d.id) || (chunk.kb_id && chunk.kb_id !== d.id)) return null;
   const content = cut(chunk.content ?? chunk.content_with_weight, 3500);
-  if (!content) return null;
+  if (!content || chunk.available === false || chunk.available_int === 0) return null;
   const compiled = Boolean(chunk.compile_kwd || chunk.compilation_template_kind_kwd || chunk.source_chunk_ids?.length || chunk.type_kwd?.startsWith?.('wiki_'));
+  if (scope === 'raw' && compiled) return null;
   return {
     dataset: d.ref, kind: scope === 'raw' ? 'source_chunk' : compiled ? 'compiled_chunk' : 'retrieved_chunk',
     document_id: cut(chunk.document_id ?? chunk.doc_id, 128), chunk_id: cut(chunk.id ?? chunk.chunk_id, 128),
@@ -290,7 +315,7 @@ function graphResult(data, d, kind, cap = 24) {
   return { dataset: d.ref, kind, total_entities: data?.total_entities ?? null, total_relations: data?.total_relations ?? null,
     templates: templates.map(t => {
       const graph = t.graph ?? t;
-      return { template: cut(t.template_name ?? t.name ?? t.template_id, 200),
+      return { template: cut(t.template_name ?? t.name ?? t.template_id, 200), template_kind: cut(t.kind, 100),
         entities: arr(graph.entities ?? graph.nodes).slice(0, cap).map(graphNode),
         relations: arr(graph.relations ?? graph.edges).slice(0, cap * 2).map(graphEdge) };
     }) };
@@ -317,12 +342,50 @@ async function graphExplore(session, datasets, query, kind = 'auto') {
 function navItem(n) {
   return { name: cut(n?.name ?? n?.title ?? n?.label, 300), summary: cut(n?.summary ?? n?.description, 1200),
     document_id: cut(n?.document_id ?? n?.doc_id, 128), source_doc_ids: ids(n?.source_doc_ids).slice(0, 24),
-    source_chunk_ids: ids(n?.source_chunk_ids).slice(0, 40), children_count: n?.children_count ?? n?.child_count ?? null };
+    source_chunk_ids: ids(n?.source_chunk_ids).slice(0, 40), children_count: n?.children_count ?? n?.child_count ?? null,
+    type: cut(n?.type, 100), parent: cut(n?.parent_kwd, 300), has_children: n?.has_children === true, matched: n?.matched === true, doc_count: n?.doc_count ?? null };
 }
-async function navigate(session, datasets, query, kind, parent) {
+function templateKind(value) {
+  const k = str(value).toLowerCase().replace(/[-_]/g, '');
+  if (k === 'tree' || k === 'raptor') return 'tree';
+  if (k === 'pageindex') return 'page_index';
+  return k;
+}
+async function navigate(session, datasets, query, kind, parent, documentId) {
   session.routes.push('navigate_' + kind);
   return (await session.map(datasets, async d => {
     if (session.cached(d, kind) === 'unavailable') return undefined;
+    if (kind === 'tree' || kind === 'page_index') {
+      // Tree/PageIndex are document-scoped in the v1.0 Go API. Route over the
+      // shared navigation index, falling back to raw retrieval for candidates.
+      let docs = documentId ? [documentId] : [];
+      let nav;
+      if (!docs.length) {
+        nav = await session.safe(d.ref + ' document navigation', () => session.request(datasetPath(d, '/navigation'), { params: { keywords: query } }));
+        docs = ids(arr(nav?.items).filter(x => x.matched !== false).map(x => x.doc_id ?? x.document_id)).slice(0, 3);
+      }
+      if (!docs.length && session.remaining() > 0) {
+        const chunks = await retrieve(session, [d], query, 'raw');
+        docs = ids(chunks.map(x => x.document_id)).slice(0, 3);
+      }
+      const graphs = [];
+      for (const doc of docs) {
+        const data = await session.safe(d.ref + ' document structure', () => session.request(datasetPath(d, '/documents/' + segment(doc) + '/structure/graph'), { params: { keywords: query } }));
+        if (!data) continue;
+        const templates = arr(data.templates).filter(t => templateKind(t.kind) === kind);
+        if (!templates.length) continue;
+        const g = graphResult({ ...data, templates }, d, kind, 20);
+        if (graphHas(g)) {
+          session.remember(d, kind, 'available');
+          graphs.push({ ...g, document_id: doc });
+        }
+      }
+      if (!graphs.length && !arr(nav?.items).length) return undefined;
+      // Navigation clusters alone do not establish that a specific document
+      // compilation kind exists.
+      return { dataset: d.ref, kind, document_structures: graphs,
+        navigation_candidates: arr(nav?.items).slice(0, 12).map(navItem) };
+    }
     const data = await session.safe(d.ref + ' ' + kind + ' navigation', () => session.request(
       datasetPath(d, kind === 'navigation' ? '/navigation' + (parent ? '/' + pathPart(parent) + '/children' : '') : '/artifacts/structure'),
       { params: { keywords: query, ...(kind === 'navigation' ? {} : { kind }) } }));
@@ -438,7 +501,14 @@ async function research(session, args, datasets) {
   if (strategy !== 'hybrid' && (session.s.selected.verifySource || intent === 'fact' || (!evidence.length && !graphs.length && !navigation.length))) {
     for (const d of datasets) {
       if (session.remaining() <= 0) { session.warn('Source verification incomplete: request budget exhausted.'); break; }
-      const docs = unique(evidence.filter(e => e.dataset === d.ref).flatMap(e => e.source_doc_ids ?? [])).slice(0, 24);
+      const docs = ids([
+        ...evidence.filter(e => e.dataset === d.ref).flatMap(e => e.source_doc_ids ?? []),
+        ...graphs.filter(g => g.dataset === d.ref).flatMap(g => g.templates.flatMap(t => t.entities.flatMap(n => n.source_doc_ids))),
+        ...navigation.filter(n => n.dataset === d.ref).flatMap(n => [
+          ...arr(n.document_structures).map(g => g.document_id), ...arr(n.items).map(i => i.document_id),
+          ...arr(n.navigation_candidates).map(i => i.document_id),
+        ]),
+      ]).slice(0, 24);
       let raw = await retrieve(session, [d], question, 'raw', docs);
       if (!raw.length && docs.length && session.remaining() > 0) raw = await retrieve(session, [d], question, 'raw');
       evidence.push(...raw);
@@ -523,11 +593,13 @@ export function apply(ctx, config = {}) {
     { ...common, keyword: string, kind: enumOf(['auto','graph','wiki']) }, ['keyword'],
     async (s, a, ds) => ({ graphs: await graphExplore(s, ds, required(a.keyword, 'keyword', 200), choice(a.kind, ['auto','graph','wiki'], 'auto')) }));
   register('ragflow_navigate', 'Explore compiled tree, PageIndex, timeline, mindmap or navigation clusters. For navigation children, pass parent from a previous cluster and one dataset.',
-    { ...common, keyword: string, kind: enumOf(STRUCTURES), parent: string }, ['keyword'],
+    { ...common, keyword: string, kind: enumOf(STRUCTURES), parent: string, document_id: string }, ['keyword'],
     async (s, a, ds) => {
       const kind = choice(a.kind, STRUCTURES, 'navigation');
       if (a.parent !== undefined && (kind !== 'navigation' || ds.length !== 1)) throw error('Parent expansion requires navigation and one dataset.');
-      return { navigation: await navigate(s, ds, required(a.keyword, 'keyword', 200), kind, a.parent) };
+      if (a.document_id !== undefined && (!['tree','page_index'].includes(kind) || ds.length !== 1)) throw error('Document drill-down requires tree/page_index and one dataset.');
+      if (a.document_id !== undefined) segment(a.document_id);
+      return { navigation: await navigate(s, ds, required(a.keyword, 'keyword', 200), kind, a.parent, a.document_id) };
     });
   register('ragflow_read_source', 'Read an exact original chunk from a known dataset reference and document/chunk IDs. Use the original text to verify Wiki, graph or Agentic claims.',
     { ...common, document_id: string, chunk_id: string }, ['dataset','document_id','chunk_id'],

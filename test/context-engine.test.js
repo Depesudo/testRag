@@ -38,6 +38,7 @@ function normal(url, body) {
   if (url.pathname.endsWith('/chats')) return { chats: [{ id: 'chat-a', dataset_ids: ['ds-a'] }] };
   if (url.pathname.endsWith('/chat/completions')) return { answer: 'Agentic answer' };
   if (url.pathname.endsWith('/chunks/chunk-a')) return chunk;
+  if (url.pathname.endsWith('/documents/doc-a/structure/graph')) return { total_entities: 1, templates: [{ kind: 'page_index', entities: [{ id: 'p1', name: 'Section' }], relations: [] }, { kind: 'tree', entities: [{ id: 't1', name: 'Tree' }], relations: [] }] };
   if (url.pathname.endsWith('/artifacts/structure')) return { total_entities: 1, total_relations: 1, templates: [{ entities: [{ id: 'n1', name: 'ESD' }], relations: [{ from: 'n1', to: 'n2' }] }] };
   if (url.pathname.endsWith('/artifacts/graph')) return { total_entities: 1, total_relations: 0, entities: [{ slug: 'esd', name: 'ESD' }], relations: [] };
   if (url.pathname.endsWith('/navigation')) return { total: 1, items: [{ name: 'manual', doc_id: 'doc-a' }] };
@@ -59,14 +60,14 @@ test('registers context tools, lists only allowed references and rejects arbitra
 });
 test('capability inspection distinguishes empty, error and available, uses cache and refresh', async t => {
   const { run, calls } = await setup(t, (url, body, req, res) => {
-    if (url.pathname.endsWith('/artifacts/structure') && url.searchParams.get('kind') === 'page_index') { res.writeHead(403); res.end(); return; }
+    if (url.pathname.endsWith('/artifacts/structure') && url.searchParams.get('kind') === 'timeline') { res.writeHead(403); res.end(); return; }
     if (url.pathname.endsWith('/navigation')) return { total: 0, items: [] };
     return normal(url, body);
   });
-  const first = await run('inspect_knowledge_base', { capabilities: ['wiki','navigation','page_index'] });
+  const first = await run('inspect_knowledge_base', { capabilities: ['wiki','navigation','timeline'] });
   assert.deepEqual(first.result.capabilities.map(x => x.state), ['available','unavailable','unknown']);
   assert.equal(first.metrics.requests, 3);
-  const second = await run('inspect_knowledge_base', { capabilities: ['wiki','navigation','page_index'] });
+  const second = await run('inspect_knowledge_base', { capabilities: ['wiki','navigation','timeline'] });
   assert.equal(second.metrics.requests, 0);
   await run('inspect_knowledge_base', { capabilities: ['wiki'], refresh: true });
   assert.equal(calls.length, 4);
@@ -106,7 +107,7 @@ test('Agentic combined, only, override off and model ID all respect config and b
 test('Graph, navigation, exact source and compilation scope', async t => {
   const { run, calls } = await setup(t, normal);
   assert.equal((await run('graph_explore', { keyword: 'ESD' })).result.graphs[0].templates[0].entities[0].name, 'ESD');
-  assert.equal((await run('navigate', { kind: 'page_index', keyword: 'manual' })).result.navigation[0].templates[0].entities.length, 1);
+  assert.equal((await run('navigate', { kind: 'page_index', keyword: 'manual' })).result.navigation[0].document_structures[0].templates[0].entities.length, 1);
   assert.equal((await run('read_source', { dataset: 'd1', document_id: 'doc-a', chunk_id: 'chunk-a' })).result.evidence[0].content, 'Original standard.');
   await run('retrieve', { question: 'x', scope: 'all' });
   const retrieval = calls.find(c => c.url.pathname.endsWith('/retrieval'));
@@ -150,4 +151,14 @@ test('intent rules are overridable and handle complex questions', () => {
   assert.equal(chooseIntent('关系是什么'), 'relation');
   assert.equal(chooseIntent('what is ESD'), 'concept');
   assert.equal(chooseIntent('what is ESD', 'fact'), 'fact');
+});
+
+test('Tree/PageIndex use document structures, not unsupported dataset-level kinds', async t => {
+  const {run, calls} = await setup(t, normal);
+  const result = await run('navigate', {dataset:'d1', kind:'tree', keyword:'manual', document_id:'doc-a'});
+  assert.equal(result.result.navigation[0].document_structures[0].templates[0].template_kind, 'tree');
+  assert.ok(calls[0].url.pathname.endsWith('/documents/doc-a/structure/graph'));
+  assert.ok(!calls.some(c => c.url.pathname.endsWith('/artifacts/structure')));
+  await run('inspect_knowledge_base', {capabilities:['tree','page_index']});
+  assert.ok(!calls.some(c => c.url.pathname.endsWith('/artifacts/structure')));
 });
