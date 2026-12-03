@@ -1,6 +1,6 @@
 # RAGFlow Agentic Chat for DeepSeek Harness
 
-版本 0.2.1：在 DSH 插件配置中管理 RAGFlow 服务地址、API Key、超时和允许访问的知识库。暂不实现用户/角色/部门权限。本版针对 DSH 0.2.2-rc.3 的 ConfigForms 与 Client module API 开发，使用该版本对应的 @deepseek-ai/schemastery 3.19.0；未放宽兼容性检查。DSH 0.2.3-alpha.3 可使用前一版 0.2.0（提交 a4d790874bbddd71eabdd7c981dd7a1a07954561）。新版本尚需在真实 DSH 和 RAGFlow 环境进行集成验证。
+0.2.2 是基于 0.2.1 的离线安装修复版，适用于 DSH 0.2.2-rc.3。插件在 DSH 中提供 RAGFlow 服务地址、API Key、超时和允许访问的知识库配置。暂不实现用户、角色或部门权限。DSH 0.2.3-alpha.3 可使用前一版 0.2.0（提交 a4d790874bbddd71eabdd7c981dd7a1a07954561）。
 
 ## RAGFlow 准备
 
@@ -11,17 +11,29 @@
 
 ## 安装
 
-使用与 DSH 0.2.2-rc.3 兼容的 Node.js（插件要求 >=24.9.0）。源码目录下运行：
+### Windows 无外网环境
 
-```sh
-npm install
-npm test
-npm pack
-# 先在 DSH 插件页卸载旧版，保留或备份 profile 配置，再安装新版。
-dsh plugin --profile ragflow add "$PWD/dsh-ragflow-agentic-0.2.1.tgz"
+**问题记录**：故障发生在另一台没有外网的 Windows 电脑，与此前用于验证的电脑不同。DSH 已读取本地 0.2.1 安装包，但暂存安装仍尝试从 npm registry 下载 `@deepseek-ai/schemastery`，出现 `EAI_AGAIN`，重试约 90 秒后退出。0.2.2 用 `npm pack` 将 Schemastery 3.19.0 及其传递依赖一并放入安装包，目标电脑可直接从本地文件安装。
+
+1. 在联网电脑下载 [dsh-ragflow-agentic-0.2.2.tgz](releases/dsh-ragflow-agentic-0.2.2.tgz)，复制到离线电脑的 `E:\DSH_TOOL\`。保留 `.tgz` 文件。
+2. 若目标 profile 已装有旧版，先备份现有 RAGFlow 配置，再到 DSH 插件页卸载旧版。
+3. 在 DSH 的 **插件 → 添加插件** 中填入 `E:\DSH_TOOL\dsh-ragflow-agentic-0.2.2.tgz` 并启用。也可在 PowerShell 中执行：
+
+```powershell
+dsh plugin --profile ragflow add 'E:\DSH_TOOL\dsh-ragflow-agentic-0.2.2.tgz'
 ```
 
-已有 profile 时替换 `ragflow` 为现有名称。也可在 DSH Web 的 **插件 → 添加插件** 中填写安装包的主机绝对路径并启用。
+将 `ragflow` 替换为实际使用的 profile。安装后，RAGFlow 查询仍需要 DSH 主机能访问所配置的 RAGFlow 服务地址（可以是内网地址）。
+
+### 从源码构建
+
+在准备安装包的电脑上使用 Node.js 24.9.0 或更新版本，在源码目录执行：
+
+```sh
+npm ci
+npm test
+npm pack
+```
 
 ## 配置
 
@@ -67,3 +79,5 @@ DSH 模型可先调用 `ragflow_list_knowledge_bases` 获取配置的别名和�
 ## 验证
 
 `npm test` 使用本地 mock HTTP 服务检查请求、引用、错误、取消、超时、多知识库选择、绑定变化、空白名单与配置快照。真实 DSH Web 的插件详情页保存、密钥脱敏、重启持久化以及 RAGFlow Agentic 执行仍需集成验证。
+
+在 Linux 上使用 DSH 0.2.2-rc.3 对应的 pnpm 11.28.5 验证了离线安装。普通安装和 `--offline` 安装均使用空的 pnpm store 和不可达的 registry，两种方式都成功加载了插件入口及配置 schema。Windows DSH Desktop 上的实机安装待验证。

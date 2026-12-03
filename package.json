@@ -1,6 +1,6 @@
 {
   "name": "dsh-ragflow-agentic",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "RAGFlow Agentic RAG with configurable knowledge-base allowlist and API key.",
   "type": "module",
   "main": "./index.js",
@@ -38,5 +38,8 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "3.19.0"
-  }
+  },
+  "bundleDependencies": [
+    "@deepseek-ai/schemastery"
+  ]
 }
