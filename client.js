@@ -1,4 +1,4 @@
-// DSH 0.2.3-alpha.3 browser module factory; no Node or RAGFlow credentials in the client bundle.
+// DSH 0.2.2-rc.3 browser module factory; no Node or RAGFlow credentials in the client bundle.
 window.__ModuleLoader__.load({
   id: 'dsh-ragflow-agentic',
   factory: (require) => {
@@ -12,7 +12,7 @@ window.__ModuleLoader__.load({
     const button = (title, onClick, disabled = false, type = 'button') =>
       h('button', { type, onClick, disabled, style: { padding: '8px 12px', border: '1px solid #8886', borderRadius: '6px', background: 'transparent', color: 'inherit', marginRight: '8px' } }, title);
 
-    function Editor({ form, snapshot }) {
+    function Editor({ form, snapshot, status, setStatus }) {
       const value = snapshot.value ?? {};
       const [baseUrl, setBaseUrl] = useState(value.baseUrl ?? '');
       const [apiKey, setApiKey] = useState('');
@@ -22,7 +22,6 @@ window.__ModuleLoader__.load({
         ...entry, datasetIds: (entry.datasetIds ?? []).join(', '),
       })));
       const [saving, setSaving] = useState(false);
-      const [status, setStatus] = useState('');
       const disabled = saving || !snapshot.writable;
       function changeEntry(i, key, next) {
         setEntries(prev => prev.map((entry, j) => i === j ? { ...entry, [key]: next } : entry));
@@ -58,6 +57,7 @@ window.__ModuleLoader__.load({
           { op: 'set', path: ['timeoutSeconds'], value: timeoutSeconds },
           { op: 'set', path: ['knowledgeBases'], value: bases },
         ];
+        if (/[\r\n]/.test(apiKey.trim())) { setStatus('API Key 不能包含换行。'); return; }
         if (clearKey) ops.push({ op: 'set', path: ['apiKey'], value: '' });
         else if (apiKey.trim()) ops.push({ op: 'set', path: ['apiKey'], value: apiKey.trim() });
         setSaving(true);
@@ -92,10 +92,11 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       const form = ctx.configForms.get('ragflow-agentic');
       const Page = ({ view }) => {
+        const [status, setStatus] = useState('');
         const snapshot = useSyncExternalStore(listener => form.subscribe(listener), () => form.getSnapshot());
         if (view === 'summary') return 'RAGFlow Agentic 知识库和密钥配置';
         if (snapshot.status !== 'ready') return h('p', null, '配置暂不可用，请确认插件已启用且 DSH 配置服务正常。');
-        return h(Editor, { key: snapshot.revision, form, snapshot });
+        return h(Editor, { key: snapshot.revision, form, snapshot, status, setStatus });
       };
       ctx.effect(() => ctx.locale.register('ragflowAgentic', { zh: {}, en: {} }));
       ctx.effect(() => ctx.configForms.whileServed(['ragflow-agentic'], () =>

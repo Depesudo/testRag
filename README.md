@@ -1,6 +1,6 @@
 # RAGFlow Agentic Chat for DeepSeek Harness
 
-版本 0.2.0：在 DSH 插件配置中管理 RAGFlow 服务地址、API Key、超时和允许访问的知识库。暂不实现用户/角色/部门权限。基于 DSH 0.2.3-alpha.3 的 ConfigForms 与 Client module API 开发；旧 DSH 版本请暂用 0.1.2。新版本尚需在真实 DSH 和 RAGFlow 环境进行集成验证。
+版本 0.2.1：在 DSH 插件配置中管理 RAGFlow 服务地址、API Key、超时和允许访问的知识库。暂不实现用户/角色/部门权限。本版针对 DSH 0.2.2-rc.3 的 ConfigForms 与 Client module API 开发，使用该版本对应的 @deepseek-ai/schemastery 3.19.0；未放宽兼容性检查。DSH 0.2.3-alpha.3 可使用前一版 0.2.0（提交 a4d790874bbddd71eabdd7c981dd7a1a07954561）。新版本尚需在真实 DSH 和 RAGFlow 环境进行集成验证。
 
 ## RAGFlow 准备
 
@@ -11,14 +11,14 @@
 
 ## 安装
 
-使用与 DSH 0.2.3-alpha.3 兼容的 Node.js。源码目录下运行：
+使用与 DSH 0.2.2-rc.3 兼容的 Node.js（插件要求 >=24.9.0）。源码目录下运行：
 
 ```sh
 npm install
 npm test
 npm pack
 # 先在 DSH 插件页卸载旧版，保留或备份 profile 配置，再安装新版。
-dsh plugin --profile ragflow add "$PWD/dsh-ragflow-agentic-0.2.0.tgz"
+dsh plugin --profile ragflow add "$PWD/dsh-ragflow-agentic-0.2.1.tgz"
 ```
 
 已有 profile 时替换 `ragflow` 为现有名称。也可在 DSH Web 的 **插件 → 添加插件** 中填写安装包的主机绝对路径并启用。
