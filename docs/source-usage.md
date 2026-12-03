@@ -3,7 +3,7 @@
 ## 从源码安装
 
 1. 确认 Node.js `>=24.9.0`，DSH 为 `0.2.2-rc.3`。插件的 `engines.dsh` 精确匹配此版本，Schema 依赖为 `@deepseek-ai/schemastery@3.19.0`。
-2. 拉取测试分支并在仓库根目录验证、安装依赖和打包。
+2. 拉取测试分支并在仓库根目录验证、安装依赖和打包。目标电脑没有外网时，请使用[离线安装包打包流程](#离线安装包打包流程)。
 
    ```sh
    git clone --branch feat/context-engine-0.3.0 https://github.com/Depesudo/testRag.git
@@ -23,6 +23,47 @@
    ```
 
 4. 在插件详情页保存[配置](configuration.md)。升级后核对配置与名单，尤其是 Chat 绑定和 Dataset ID。需要回退时，在同一 profile 安装先前保留的兼容版本并恢复相应配置备份。
+
+## 离线安装包打包流程
+
+用 `feat/context-engine-0.3.0` 的源码在联网电脑上打包，再把生成的 `.tgz` 拷到没有外网的 Windows 电脑。联网电脑需要 Git、Node.js `>=24.9.0`，并能访问 GitHub 和 npm registry。离线电脑使用 DSH `0.2.2-rc.3`。
+
+### 1. 在联网电脑上打包
+
+在 PowerShell 中逐条执行，每一步成功后再继续。
+
+```powershell
+git clone --branch feat/context-engine-0.3.0 --single-branch https://github.com/Depesudo/testRag.git testRag-context-offline
+cd testRag-context-offline
+npm pkg set "bundleDependencies[0]=@deepseek-ai/schemastery"
+npm install --ignore-scripts
+npm test
+npm pack
+```
+
+`npm pkg set` 在本地源码中声明随包分发的依赖。随后 `npm pack` 会将 Schemastery 和传递依赖一并放进 `dsh-ragflow-agentic-0.3.0.tgz`，本地修改无需提交。
+
+### 2. 核对包内文件
+
+```powershell
+tar -tf .\dsh-ragflow-agentic-0.3.0.tgz
+```
+
+确认列表中包含 `package/context.js`、`package/cordis.patch.yml`，以及 `package/node_modules/` 下的 `@deepseek-ai/schemastery`、`@deepseek-ai/cosmokit` 和 `@standard-schema/spec`。确认齐全后再转拷安装包。
+
+### 3. 在离线 Windows 电脑上安装
+
+1. 把 `.tgz` 拷到目标电脑，例如 `E:\DSH_TOOL\dsh-ragflow-agentic-0.3.0.tgz`，保留压缩包。
+2. 如果目标 profile 已安装旧版，先备份 RAGFlow 插件配置，再到 DSH 插件页卸载旧版。
+3. 在 DSH 的 **插件 → 添加插件** 中填写 `.tgz` 的本机绝对路径，安装后启用。也可以在 PowerShell 中执行以下命令，将 `ragflow` 换成实际 profile 名。
+
+   ```powershell
+   dsh plugin --profile ragflow add 'E:\DSH_TOOL\dsh-ragflow-agentic-0.3.0.tgz'
+   ```
+
+安装后检查插件配置。运行检索和 Agentic 查询时，DSH 主机需要能访问配置的 RAGFlow 服务，可以使用内网地址。
+
+这套流程已在提交 `960c336` 上通过 18 项测试，并使用 pnpm `11.28.5` 在空缓存和 registry 不可达的条件下验证了安装及插件入口加载。Windows DSH 实机安装待验证。
 
 ## 修改源码
 
