@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory: (require) => {
     const React = require('react');
     const { createElement: h, useState, useSyncExternalStore } = React;
-    const emptyEntry = () => ({ alias: '', description: '', chatId: '', datasetIds: '' });
+    const emptyEntry = () => ({ alias: '', description: '', chatId: '', datasetIds: '', strategy: 'auto', agenticMode: 'on_demand', agenticModelId: '', verifySource: true });
     const fieldStyle = { width: '100%', boxSizing: 'border-box', padding: '8px', border: '1px solid #8886', borderRadius: '6px', background: 'transparent', color: 'inherit' };
     const label = (title, value, onChange, disabled, type = 'text', placeholder = '') =>
       h('label', { style: { display: 'grid', gap: '5px', marginBottom: '12px' } },
@@ -12,14 +12,24 @@ window.__ModuleLoader__.load({
     const button = (title, onClick, disabled = false, type = 'button') =>
       h('button', { type, onClick, disabled, style: { padding: '8px 12px', border: '1px solid #8886', borderRadius: '6px', background: 'transparent', color: 'inherit', marginRight: '8px' } }, title);
 
+    const select = (title, value, onChange, disabled, options) =>
+      h('label', { style: { display: 'grid', gap: '5px', marginBottom: '12px' } }, title,
+        h('select', { value, disabled, onChange: e => onChange(e.target.value), style: fieldStyle },
+          ...options.map(([v, text]) => h('option', { value: v, key: v }, text))));
+    const strategies = [['auto','Auto 自适应'],['hybrid','Hybrid 原文优先'],['wiki','Wiki 优先'],['graph','Graph 优先'],['navigate','结构导航优先']];
+    const agenticModes = [['off','关闭（禁止 Agentic）'],['on_demand','按需启用（证据不足/复杂问题）'],['combined','组合（直接检索 + Agentic）'],['only','仅 Agentic（默认）']];
     function Editor({ form, snapshot, status, setStatus }) {
       const value = snapshot.value ?? {};
       const [baseUrl, setBaseUrl] = useState(value.baseUrl ?? '');
       const [apiKey, setApiKey] = useState('');
       const [clearKey, setClearKey] = useState(false);
       const [timeout, setTimeoutValue] = useState(String(value.timeoutSeconds ?? 300));
+      const [maxRequests, setMaxRequests] = useState(String(value.maxRequests ?? 20));
+      const [maxConcurrent, setMaxConcurrent] = useState(String(value.maxConcurrent ?? 3));
+      const [maxResults, setMaxResults] = useState(String(value.maxResults ?? 6));
+      const [ttl, setTtl] = useState(String(value.capabilityTtlSeconds ?? 300));
       const [entries, setEntries] = useState(() => (value.knowledgeBases ?? []).map(entry => ({
-        ...entry, datasetIds: (entry.datasetIds ?? []).join(', '),
+        ...emptyEntry(), ...entry, datasetIds: (entry.datasetIds ?? []).join(', '),
       })));
       const [saving, setSaving] = useState(false);
       const disabled = saving || !snapshot.writable;
@@ -33,6 +43,7 @@ window.__ModuleLoader__.load({
         const bases = entries.map(entry => ({
           alias: entry.alias.trim(), description: entry.description.trim(), chatId: entry.chatId.trim(),
           datasetIds: entry.datasetIds.split(/[\s,，]+/).filter(Boolean),
+          strategy: entry.strategy, agenticMode: entry.agenticMode, agenticModelId: entry.agenticModelId.trim(), verifySource: entry.verifySource,
         }));
         const url = baseUrl.trim();
         if (url) {
@@ -42,8 +53,8 @@ window.__ModuleLoader__.load({
           } catch { setStatus('服务地址必须为不含账号、查询参数及片段的 HTTP(S) 根地址。'); return; }
         }
         if (new Set(bases.map(b => b.alias)).size !== bases.length || bases.some(b =>
-          !/^[a-zA-Z0-9_-]{1,64}$/.test(b.alias) || !b.chatId || !b.datasetIds.length || new Set(b.datasetIds).size !== b.datasetIds.length)) {
-          setStatus('请为每个知识库填写唯一英文别名、Chat ID 及不重复的 Dataset ID。'); return;
+          !/^[a-zA-Z0-9_-]{1,64}$/.test(b.alias) || (b.agenticMode !== 'off' && !b.chatId) || !b.datasetIds.length || b.datasetIds.length > 16 || b.datasetIds.some(id => !/^[A-Za-z0-9_-]{1,128}$/.test(id)) || new Set(b.datasetIds).size !== b.datasetIds.length || b.agenticModelId.length > 256 || /[\r\n]/.test(b.agenticModelId))) {
+          setStatus('请填写唯一英文别名、1–16 个不重复的 Dataset ID；启用 Agentic 时必须配置 Chat ID。'); return;
         }
         const timeoutSeconds = Number(timeout);
         if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 1800) {
@@ -52,7 +63,17 @@ window.__ModuleLoader__.load({
         if (url !== (value.baseUrl ?? '') && !apiKey.trim() && !clearKey) {
           setStatus('修改服务地址时必须重新填写密钥，或勾选清除密钥，避免将旧密钥发送给新服务器。'); return;
         }
+        const limits = [
+          ['maxRequests', Number(maxRequests), 4, 40],
+          ['maxConcurrent', Number(maxConcurrent), 1, 4],
+          ['maxResults', Number(maxResults), 1, 12],
+          ['capabilityTtlSeconds', Number(ttl), 0, 3600],
+        ];
+        if (limits.some(([, n, min, max]) => !Number.isInteger(n) || n < min || n > max)) {
+          setStatus('请检查请求预算、并发、返回条数和缓存时间范围。'); return;
+        }
         const ops = [
+          ...limits.map(([key, n]) => ({ op: 'set', path: [key], value: n })),
           { op: 'set', path: ['baseUrl'], value: url },
           { op: 'set', path: ['timeoutSeconds'], value: timeoutSeconds },
           { op: 'set', path: ['knowledgeBases'], value: bases },
@@ -70,19 +91,28 @@ window.__ModuleLoader__.load({
       }
       return h('form', { onSubmit: save, style: { padding: '12px', maxWidth: '760px' } },
         h('h3', null, 'RAGFlow 插件配置'),
-        h('p', null, '仅允许查询配置中的知识库。RAGFlow Agentic 模式固定启用；每次查询前核对 Chat 绑定的数据集。'),
+        h('p', null, '仅允许查询配置中的知识库。Wiki、Graph、原文和 Agentic 可以独立或组合使用；Agentic 请求前核对 Chat 的数据集绑定。能力探测及实际调用结果由 DSH 工具返回。'),
         label('RAGFlow 服务地址', baseUrl, setBaseUrl, disabled, 'text', 'https://ragflow.example.com'),
         label('API Key（留空保留原值）', apiKey, setApiKey, disabled || clearKey, 'password'),
         h('label', { style: { display: 'block', marginBottom: '12px' } },
           h('input', { type: 'checkbox', checked: clearKey, disabled, onChange: e => { setClearKey(e.target.checked); setApiKey(''); } }), ' 清除已保存的 API Key'),
         label('超时（秒）', timeout, setTimeoutValue, disabled, 'number'),
+        label('单次工具请求预算（4–40）', maxRequests, setMaxRequests, disabled, 'number'),
+        label('最大并发（1–4）', maxConcurrent, setMaxConcurrent, disabled, 'number'),
+        label('单数据集检索结果数（1–12）', maxResults, setMaxResults, disabled, 'number'),
+        label('能力缓存秒数（0–3600）', ttl, setTtl, disabled, 'number'),
         h('h4', null, '允许访问的知识库'),
-        h('p', null, 'Dataset ID 支持逗号或空格分隔；必须与对应 RAGFlow Chat 绑定的数据集完全一致。'),
+        h('p', null, 'Dataset ID 支持逗号或空格分隔。使用 Agentic 时，必须与 RAGFlow Chat 绑定的数据集完全一致；关闭 Agentic 后可只配置 Dataset。'),
         ...entries.map((entry, i) => h('fieldset', { key: i, disabled, style: { border: '1px solid #8886', borderRadius: '8px', margin: '0 0 12px', padding: '12px' } },
           h('legend', null, '知识库 ' + (i + 1)),
           label('别名（英文、数字、下划线或连字符）', entry.alias, v => changeEntry(i, 'alias', v), disabled, 'text', 'quality'),
           label('用途描述（供 DSH 自动选择）', entry.description, v => changeEntry(i, 'description', v), disabled),
-          label('RAGFlow Chat ID', entry.chatId, v => changeEntry(i, 'chatId', v), disabled),
+          select('默认检索策略', entry.strategy, v => changeEntry(i, 'strategy', v), disabled, strategies),
+          select('Agentic 模式', entry.agenticMode, v => changeEntry(i, 'agenticMode', v), disabled, agenticModes),
+          label('RAGFlow Chat ID（关闭 Agentic 时可空）', entry.chatId, v => changeEntry(i, 'chatId', v), disabled || entry.agenticMode === 'off'),
+          label('Agentic 生成模型 llm_id（可选；留空沿用 Chat）', entry.agenticModelId, v => changeEntry(i, 'agenticModelId', v), disabled || entry.agenticMode === 'off'),
+          h('label', { style: { display: 'block', marginBottom: '12px' } },
+            h('input', { type: 'checkbox', checked: entry.verifySource, disabled, onChange: e => changeEntry(i, 'verifySource', e.target.checked) }), ' 检索编译知识后补充原始文档证据'),
           label('Dataset ID 列表', entry.datasetIds, v => changeEntry(i, 'datasetIds', v), disabled),
           button('移除此知识库', () => setEntries(prev => prev.filter((_, j) => j !== i)), disabled))),
         button('新增知识库', () => setEntries(prev => [...prev, emptyEntry()]), disabled),

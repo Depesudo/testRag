@@ -7,7 +7,9 @@ test('targets DSH rc.3 and its matching schema dependency', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(manifest.engines.dsh, '0.2.2-rc.3');
   assert.equal(manifest.dependencies['@deepseek-ai/schemastery'], '3.19.0');
+  assert.equal(manifest.version, '0.3.0');
   assert.equal(manifest.exports['./client'], './client.js');
+  assert.ok(manifest.files.includes('context.js'));
   assert.equal(manifest.dsh.client.platform, 'web');
 });
 

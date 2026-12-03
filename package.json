@@ -1,12 +1,13 @@
 {
   "name": "dsh-ragflow-agentic",
-  "version": "0.2.1",
-  "description": "RAGFlow Agentic RAG with configurable knowledge-base allowlist and API key.",
+  "version": "0.3.0",
+  "description": "DSH RAGFlow context engine with adaptive Wiki, Graph, source retrieval and configurable Agentic RAG.",
   "type": "module",
   "main": "./index.js",
   "files": [
     "index.js",
     "core.js",
+    "context.js",
     "client.js",
     "cordis.patch.yml",
     "README.md"
